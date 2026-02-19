@@ -37,28 +37,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_to_cart'])) {
     }
     
     $quantity = intval($_POST['quantity'] ?? 1);
-    
-    $stmt = $mysqli->prepare("SELECT id, quantity FROM Cart WHERE user_id = ? AND article_id = ?");
-    $stmt->bind_param("ii", $_SESSION['user_id'], $article_id);
-    $stmt->execute();
-    $cart_result = $stmt->get_result();
-    
-    if ($cart_result->num_rows > 0) {
-        $cart_item = $cart_result->fetch_assoc();
-        $new_quantity = $cart_item['quantity'] + $quantity;
-        $stmt_update = $mysqli->prepare("UPDATE Cart SET quantity = ? WHERE id = ?");
-        $stmt_update->bind_param("ii", $new_quantity, $cart_item['id']);
-        $stmt_update->execute();
-        $stmt_update->close();
-        $success = "Quantité mise à jour dans le panier !";
+    $stock = intval($article['quantity'] ?? PHP_INT_MAX);
+
+    $stmt_cart = $mysqli->prepare("SELECT id, quantity FROM Cart WHERE user_id = ? AND article_id = ?");
+    $stmt_cart->bind_param("ii", $_SESSION['user_id'], $article_id);
+    $stmt_cart->execute();
+    $cart_result = $stmt_cart->get_result();
+    $already_in_cart = $cart_result->num_rows > 0 ? $cart_result->fetch_assoc() : null;
+    $stmt_cart->close();
+
+    $total_in_cart = $already_in_cart ? $already_in_cart['quantity'] + $quantity : $quantity;
+
+    if ($article['quantity'] !== null && $total_in_cart > $stock) {
+        $error = "Stock insuffisant. Il ne reste que $stock article(s) disponible(s).";
+    } elseif ($quantity <= 0) {
+        $error = "La quantité doit être supérieure à 0.";
     } else {
-        $stmt_insert = $mysqli->prepare("INSERT INTO Cart (user_id, article_id, quantity) VALUES (?, ?, ?)");
-        $stmt_insert->bind_param("iii", $_SESSION['user_id'], $article_id, $quantity);
-        $stmt_insert->execute();
-        $stmt_insert->close();
-        $success = "Ajouté au panier !";
+        if ($already_in_cart) {
+            $new_quantity = $already_in_cart['quantity'] + $quantity;
+            $stmt_update = $mysqli->prepare("UPDATE Cart SET quantity = ? WHERE id = ?");
+            $stmt_update->bind_param("ii", $new_quantity, $already_in_cart['id']);
+            $stmt_update->execute();
+            $stmt_update->close();
+            $success = "Quantité mise à jour dans le panier !";
+        } else {
+            $stmt_insert = $mysqli->prepare("INSERT INTO Cart (user_id, article_id, quantity) VALUES (?, ?, ?)");
+            $stmt_insert->bind_param("iii", $_SESSION['user_id'], $article_id, $quantity);
+            $stmt_insert->execute();
+            $stmt_insert->close();
+            $success = "Ajouté au panier !";
+        }
     }
-    $stmt->close();
 }
 ?>
 
@@ -66,6 +75,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_to_cart'])) {
     <?php if ($success): ?>
         <div style="background-color: #d1fae5; color: #065f46; padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.5rem; border-left: 4px solid #10b981;">
             <?= htmlspecialchars($success) ?> <a href="/php_exam/cart.php" style="color: #065f46; font-weight: 700; text-decoration: underline;">Voir le panier</a>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($error): ?>
+        <div style="background-color: #fee2e2; color: #991b1b; padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.5rem; border-left: 4px solid #dc2626;">
+            <?= htmlspecialchars($error) ?>
         </div>
     <?php endif; ?>
     
@@ -84,8 +99,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_to_cart'])) {
             <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 2px solid var(--border);">
                 <span style="font-size: 2.5rem; font-weight: 800; color: var(--primary);"><?= number_format($article['price'], 2) ?> €</span>
                 <?php if ($article['quantity'] !== null): ?>
-                    <span style="background-color: #dbeafe; color: #1e40af; padding: 0.5rem 1rem; border-radius: var(--radius-sm); font-weight: 600;">
-                        Stock: <?= $article['quantity'] ?>
+                    <?php $stock_qty = intval($article['quantity']); ?>
+                    <span style="background-color: <?= $stock_qty > 0 ? '#dbeafe' : '#fee2e2' ?>; color: <?= $stock_qty > 0 ? '#1e40af' : '#991b1b' ?>; padding: 0.5rem 1rem; border-radius: var(--radius-sm); font-weight: 600;">
+                        <?= $stock_qty > 0 ? "Stock : $stock_qty" : 'Rupture de stock' ?>
                     </span>
                 <?php endif; ?>
             </div>
@@ -102,11 +118,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_to_cart'])) {
             <?php if (isset($_SESSION['user_id'])): ?>
                 <?php if ($_SESSION['user_id'] == $article['author_id'] || (isset($_SESSION['role']) && $_SESSION['role'] === 'admin')): ?>
                     <a href="/php_exam/edit.php?id=<?= $article['id'] ?>" class="btn btn-outline" style="width: 100%; padding: 1rem; font-size: 1.1rem; margin-bottom: 1rem;">Modifier cet article</a>
+                <?php elseif ($article['quantity'] !== null && intval($article['quantity']) <= 0): ?>
+                    <button class="btn btn-outline" style="width: 100%; padding: 1rem; cursor: not-allowed;" disabled>Rupture de stock</button>
                 <?php else: ?>
                     <form method="POST">
                         <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;">
                             <label for="quantity" style="font-weight: 600;">Quantité:</label>
-                            <input type="number" id="quantity" name="quantity" value="1" min="1" class="form-control" style="width: 100px;">
+                            <input type="number" id="quantity" name="quantity" value="1" min="1"
+                                <?php if ($article['quantity'] !== null): ?>max="<?= intval($article['quantity']) ?>"<?php endif; ?>
+                                class="form-control" style="width: 100px;">
                         </div>
                         <button type="submit" name="add_to_cart" class="btn btn-accent" style="width: 100%; padding: 1rem; font-size: 1.1rem;">🛒 Ajouter au Panier</button>
                     </form>

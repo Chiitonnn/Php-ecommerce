@@ -59,6 +59,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $invoice_id = $stmt->insert_id;
             $stmt->close();
             
+            foreach ($cart_items as $item) {
+                $stmt = $mysqli->prepare("INSERT INTO InvoiceItem (invoice_id, article_id, article_name, quantity, price_at_purchase) VALUES (?, ?, ?, ?, ?)");
+                $stmt->bind_param("iisid", $invoice_id, $item['article_id'], $item['name'], $item['quantity'], $item['price']);
+                $stmt->execute();
+                $stmt->close();
+                
+                $stmt = $mysqli->prepare("UPDATE Stock SET quantity = MAX(0, quantity - ?) WHERE article_id = ?");
+                $stmt->bind_param("ii", $item['quantity'], $item['article_id']);
+                $stmt->execute();
+                $stmt->close();
+            }
+            
             $new_balance = $user['balance'] - $total;
             $stmt = $mysqli->prepare("UPDATE User SET balance = ? WHERE id = ?");
             $stmt->bind_param("di", $new_balance, $_SESSION['user_id']);

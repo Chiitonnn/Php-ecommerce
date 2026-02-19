@@ -38,6 +38,16 @@ if ($mysqli->multi_query($sql_content)) {
         echo "<p style='color:red'>Erreur lors de l'exécution du SQL : " . $mysqli->error . "</p>";
     } else {
         echo "<p style='color:green'>Tables créées avec succès !</p>";
+
+        $admin_password = password_hash('admin123', PASSWORD_BCRYPT);
+        $stmt = $mysqli->prepare("INSERT IGNORE INTO User (username, password, email, role, balance) VALUES (?, ?, 'admin@kayakshop.fr', 'admin', 5000)");
+        $stmt->bind_param("ss", ...['admin', $admin_password]);
+        $stmt->execute();
+        $stmt->close();
+
+        $mysqli->query("UPDATE User SET password = '$admin_password' WHERE email = 'admin@kayakshop.fr'");
+
+        echo "<p style='color:green'>Compte admin créé/mis à jour (admin@kayakshop.fr / admin123)</p>";
         echo "<hr>";
         echo "<h2>Installation terminée ! ✅</h2>";
         echo "<p>Vous pouvez maintenant accéder à l'accueil : <a href='index.php'>Aller sur le site</a></p>";
